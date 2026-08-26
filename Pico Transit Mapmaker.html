@@ -1,0 +1,1724 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pico Transit — Map Style Editor</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root{
+    --bg: #0b0b0d;
+    --panel: #141417;
+    --panel-border: #26262b;
+    --text: #e7e7ea;
+    --text-dim: #8d8d95;
+    --accent: #ff7a45;
+    --mono: 'SF Mono', 'JetBrains Mono', Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+  #app { display: flex; height: 100vh; width: 100vw; }
+
+  #map { flex: 1; position: relative; min-width: 0; }
+  #map .maplibregl-ctrl-attrib { font-size: 10px; }
+
+  #phone-frame {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 300px; height: 480px; pointer-events: none;
+    border: 3px solid rgba(255,255,255,0.18);
+    border-radius: 22px;
+    box-shadow: 0 0 0 2000px rgba(0,0,0,0.55);
+  }
+  #phone-label {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -260px);
+    font-size: 11px; color: rgba(255,255,255,0.5); letter-spacing: 0.06em;
+    text-transform: uppercase; pointer-events: none;
+  }
+
+  #panel {
+    width: 320px; flex-shrink: 0; background: var(--panel);
+    border-left: 1px solid var(--panel-border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #panel-scroll { overflow-y: auto; padding: 20px 20px 12px; flex: 1; }
+  #panel h1 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  #panel .subtitle { font-size: 12px; color: var(--text-dim); margin: 0 0 20px; line-height: 1.5; }
+
+  .group { margin-bottom: 22px; }
+  .group-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--text-dim); margin-bottom: 10px; font-weight: 600; }
+  .group-hint { font-size: 11px; color: var(--text-dim); margin: -4px 0 10px; line-height: 1.5; }
+
+  .row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 0;
+  }
+  .row label { font-size: 13px; color: var(--text); }
+  .swatch-input {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .swatch-input input[type="color"] {
+    width: 30px; height: 26px; border: 1px solid var(--panel-border);
+    border-radius: 6px; padding: 0; background: none; cursor: pointer;
+  }
+  .swatch-input span {
+    font-family: var(--mono); font-size: 11px; color: var(--text-dim); width: 62px;
+  }
+
+  select {
+    width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--panel-border);
+    background: #1c1c20; color: var(--text); font-size: 13px; margin-top: 4px;
+  }
+  select:disabled { color: var(--text-dim); }
+
+  .slider-row { padding: 6px 0 2px; }
+  .slider-row .row { padding-bottom: 2px; }
+  input[type="range"] {
+    width: 100%; accent-color: var(--accent);
+  }
+  .size-value { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+
+  #category-list { display: flex; flex-direction: column; gap: 8px; }
+  .cat-row { display: flex; align-items: center; justify-content: space-between; }
+  .cat-row label { font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .cat-row input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--accent); }
+  .cat-count { font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+
+  .presets { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+  .preset-btn {
+    flex: 1; min-width: 90px; padding: 8px 6px; font-size: 11px; text-align: center;
+    background: #1c1c20; border: 1px solid var(--panel-border); border-radius: 8px;
+    color: var(--text); cursor: pointer; transition: border-color 0.15s;
+  }
+  .preset-btn:hover { border-color: var(--accent); }
+
+  #panel-footer {
+    padding: 16px 20px; border-top: 1px solid var(--panel-border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .btn {
+    padding: 11px; border-radius: 8px; border: none; font-size: 13px; font-weight: 600;
+    cursor: pointer; text-align: center;
+  }
+  .btn-primary { background: var(--accent); color: #1a0f0a; }
+  .btn-primary:hover { background: #ff8c5e; }
+  .btn-secondary { background: #1c1c20; color: var(--text); border: 1px solid var(--panel-border); }
+  .btn-secondary:hover { border-color: #3a3a40; }
+
+  #status {
+    font-size: 11px; color: var(--text-dim); text-align: center; min-height: 14px;
+  }
+  #status.ok { color: #6fcf97; }
+
+  #loading {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--text-dim); font-size: 13px; background: var(--bg);
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map">
+    <div id="loading">Loading base map…</div>
+    <div id="phone-frame"></div>
+    <div id="phone-label">Light Phone screen preview</div>
+  </div>
+
+  <div id="panel">
+    <div id="panel-scroll">
+      <h1>Map style editor</h1>
+      <p class="subtitle">Pick colors and typography, watch the map update live inside the phone outline, then export the style JSON for Pico Transit.</p>
+
+      <div class="presets">
+        <div class="preset-btn" data-preset="darkMatter">Dark Matter</div>
+        <div class="preset-btn" data-preset="midnight">Midnight Blue</div>
+        <div class="preset-btn" data-preset="paper">Paper Light</div>
+        <div class="preset-btn" data-preset="voyager">Voyager</div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Base</div>
+        <div class="row">
+          <label>Background</label>
+          <div class="swatch-input">
+            <span id="val-background">#0c0c0c</span>
+            <input type="color" id="color-background" value="#0c0c0c">
+          </div>
+        </div>
+        <div class="row">
+          <label>Water</label>
+          <div class="swatch-input">
+            <span id="val-water">#050507</span>
+            <input type="color" id="color-water" value="#050507">
+          </div>
+        </div>
+        <div class="row">
+          <label>Parks / green space</label>
+          <div class="swatch-input">
+            <span id="val-green">#121412</span>
+            <input type="color" id="color-green" value="#121412">
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Roads</div>
+        <div class="row">
+          <label>Major roads</label>
+          <div class="swatch-input">
+            <span id="val-roadMajor">#6b6b6b</span>
+            <input type="color" id="color-roadMajor" value="#6b6b6b">
+          </div>
+        </div>
+        <div class="row">
+          <label>Minor roads</label>
+          <div class="swatch-input">
+            <span id="val-roadMinor">#3f3f3f</span>
+            <input type="color" id="color-roadMinor" value="#3f3f3f">
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Buildings</div>
+        <div class="row">
+          <label>Building fill</label>
+          <div class="swatch-input">
+            <span id="val-building">#1a1a1a</span>
+            <input type="color" id="color-building" value="#1a1a1a">
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Labels</div>
+        <div class="row">
+          <label>Text color</label>
+          <div class="swatch-input">
+            <span id="val-labelText">#ffffff</span>
+            <input type="color" id="color-labelText" value="#ffffff">
+          </div>
+        </div>
+        <div class="row">
+          <label>Text halo</label>
+          <div class="swatch-input">
+            <span id="val-labelHalo">#000000</span>
+            <input type="color" id="color-labelHalo" value="#000000">
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Route shields</div>
+        <div class="group-hint">Interstate/highway badge graphics are fixed white icons baked into OpenFreeMap's sprite — they can't be recolored, so their text needs its own dedicated dark color, kept separate from the general label text color above.</div>
+        <div class="row">
+          <label>Shield text</label>
+          <div class="swatch-input">
+            <span id="val-shieldText">#1a1a1a</span>
+            <input type="color" id="color-shieldText" value="#1a1a1a">
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Typography</div>
+        <div class="group-hint">Font options are read from the fonts actually present in the loaded style, so nothing here can pick a font OpenFreeMap doesn't serve.</div>
+        <select id="font-select" disabled><option>Loading…</option></select>
+        <div class="slider-row">
+          <div class="row">
+            <label>Label size</label>
+            <span class="size-value" id="size-value">16px</span>
+          </div>
+          <input type="range" id="size-range" min="8" max="22" value="16" step="1" disabled>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Categories</div>
+        <div class="group-hint">Hide whole categories of information rather than just recoloring them. "Businesses &amp; services" covers shops, restaurants, and similar — hospitals and schools get their own categories below. Transit starts off since Pico Transit already pins its own stops — the base map's copy would just be a duplicate. Counts show how many map layers fall into each, read from the loaded style.</div>
+        <div id="category-list">
+          <div class="cat-row">
+            <label><input type="checkbox" class="cat-checkbox" data-cat="streetNames" checked disabled> Street &amp; road names</label>
+            <span class="cat-count" id="count-streetNames">…</span>
+          </div>
+          <div class="cat-row">
+            <label><input type="checkbox" class="cat-checkbox" data-cat="transit" disabled> Transit (rail lines &amp; stops)</label>
+            <span class="cat-count" id="count-transit">…</span>
+          </div>
+          <div class="cat-row">
+            <label><input type="checkbox" class="cat-checkbox" data-cat="worship" checked disabled> Places of worship</label>
+            <span class="cat-count" id="count-worship">…</span>
+          </div>
+          <div class="cat-row">
+            <label><input type="checkbox" class="cat-checkbox" data-cat="parksRec" checked disabled> Parks &amp; recreation</label>
+            <span class="cat-count" id="count-parksRec">…</span>
+          </div>
+          <div class="cat-row">
+            <label><input type="checkbox" class="cat-checkbox" data-cat="health" checked disabled> Health &amp; medical</label>
+            <span class="cat-count" id="count-health">…</span>
+          </div>
+          <div class="cat-row">
+            <label><input type="checkbox" class="cat-checkbox" data-cat="education" checked disabled> Education</label>
+            <span class="cat-count" id="count-education">…</span>
+          </div>
+          <div class="cat-row">
+            <label><input type="checkbox" class="cat-checkbox" data-cat="businesses" checked disabled> Businesses &amp; services</label>
+            <span class="cat-count" id="count-businesses">…</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Load GTFS feed</div>
+        <div class="group-hint">MobilityData's catalog requires a free account and personal access token — there's no anonymous public search. <a href="https://mobilitydatabase.org/sign-up" target="_blank" style="color:var(--accent);">Sign up here</a>, then paste your access token below. Some agencies' servers block direct browser downloads (CORS) — if a search result fails to load automatically, use the file upload option instead with a manually downloaded zip.</div>
+
+        <input type="text" id="mdb-token" placeholder="MobilityData access token" style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#1c1c20; color:var(--text); font-size:12px; margin-bottom:8px;">
+        <div style="display:flex; gap:6px; margin-bottom:8px;">
+          <input type="text" id="mdb-search" placeholder="Agency name (partial match, e.g. RIPTA)" style="flex:1; padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#1c1c20; color:var(--text); font-size:12px;">
+          <button class="btn btn-secondary" id="btn-mdb-search" style="width:auto; padding:8px 14px;">Search</button>
+        </div>
+        <div id="mdb-results" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
+        <div id="mdb-status" style="font-size:11px; color:var(--text-dim); margin-bottom:12px; min-height:16px;"></div>
+
+        <div class="group-hint" style="margin-top:0;">Or upload a GTFS zip file directly (works regardless of CORS, since it never leaves your machine):</div>
+        <input type="file" id="gtfs-file-upload" accept=".zip" style="width:100%; margin-bottom:4px; font-size:12px;">
+        <div id="gtfs-upload-status" style="font-size:11px; color:var(--text-dim); min-height:16px;"></div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Backdrop file generator</div>
+        <div class="group-hint">Exports a flattened, simplified geometry file (water/land/roads/buildings only — no labels, no POIs) for one agency, in a compact custom binary format meant to be drawn with plain Canvas calls on-device, no map engine required. Scans small street-level areas around each stop rather than one big rectangle, so detail stays close and empty land in between never gets scanned.</div>
+
+        <div class="row"><label>Agency name</label></div>
+        <input type="text" id="backdrop-agency" placeholder="e.g. ripta" style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#1c1c20; color:var(--text); font-size:13px; margin-bottom:10px;">
+
+        <div class="group-hint" style="margin-top:0;">Paste the agency's GTFS <code>stops.txt</code> contents below (header row + stop_lat/stop_lon columns). Plain "lat,lng" per line also works if you don't have the full file.</div>
+        <textarea id="stops-input" rows="6" placeholder="stop_id,stop_code,stop_name,...,stop_lat,stop_lon,..." style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#1c1c20; color:var(--text); font-size:11px; font-family: var(--mono); margin-bottom:10px; resize:vertical;"></textarea>
+
+        <div class="row">
+          <label>Buffer radius</label>
+          <span class="size-value" id="buffer-value">250m</span>
+        </div>
+        <input type="range" id="backdrop-buffer" min="100" max="600" value="300" step="25">
+        <div class="group-hint" style="margin-top:-4px;">How much area around each stop to capture. Sized to cover the Map screen's widest zoom (17) corner-to-corner — tighten this once you know the exact viewport pixel dimensions.</div>
+
+        <div class="row">
+          <label>Cluster cell size</label>
+          <span class="size-value" id="cluster-value">200m</span>
+        </div>
+        <input type="range" id="backdrop-cluster" min="100" max="500" value="200" step="25">
+        <div class="group-hint" style="margin-top:-4px;">Stops closer together than this share a single scan instead of each getting their own. Keep this smaller than the buffer radius above — a cell larger than the buffer can leave a stop near its cell's edge without full coverage of its own surroundings. Nearby groups are then merged further into larger scan regions automatically, up to the biggest canvas size that keeps zoom fidelity intact.</div>
+
+        <button class="btn btn-secondary" id="btn-parse-stops" style="width:100%; margin-bottom:4px;">Parse stops &amp; estimate</button>
+        <div id="parse-status" style="font-size:11px; color:var(--text-dim); margin-bottom:10px; min-height:16px;"></div>
+
+        <div class="row">
+          <label>Parallel scan workers</label>
+          <span class="size-value" id="workers-value">4</span>
+        </div>
+        <input type="range" id="backdrop-workers" min="1" max="8" value="4" step="1">
+        <div class="group-hint" style="margin-top:-4px;">Runs several hidden map instances at once instead of one at a time — most of each scan's time is network wait, so this roughly divides total time by the worker count. Higher isn't always better: too many concurrent WebGL contexts can strain a slower machine, and it's untested whether OpenFreeMap's servers throttle very high burst concurrency. 4 is a reasonable starting point.</div>
+
+        <div class="row">
+          <label>Include buildings</label>
+          <input type="checkbox" id="backdrop-buildings" checked>
+        </div>
+        <div class="group-hint" style="margin-top:-4px;">Buildings are usually the single biggest size cost — uncheck for a much smaller file if a plain street/water backdrop is enough.</div>
+
+        <div class="row">
+          <label>Simplify tolerance</label>
+          <span class="size-value" id="tolerance-value">2m</span>
+        </div>
+        <input type="range" id="backdrop-tolerance" min="0" max="30" value="2" step="1">
+        <div class="group-hint" style="margin-top:-4px;">Zoom 17–20 is close-range enough that even 5m of simplification error is visible on-screen — kept low by default to preserve fidelity, at limited cost since each scan area is already small.</div>
+
+        <button class="btn btn-primary" id="btn-generate-backdrop" style="width:100%; margin-top:10px;">Generate &amp; download stop backdrop</button>
+        <div id="backdrop-status" style="font-size:11px; color:var(--text-dim); margin-top:8px; min-height:32px;"></div>
+
+        <div id="station-section" style="display:none; margin-top:16px; padding-top:16px; border-top:1px solid var(--panel-border);">
+          <div class="group-hint" style="margin-top:0;" id="station-count-hint">Stations detected — generate a separate, tighter-zoom backdrop for the Station screen.</div>
+          <div class="row">
+            <label>Station buffer radius</label>
+            <span class="size-value" id="station-buffer-value">150m</span>
+          </div>
+          <input type="range" id="backdrop-station-buffer" min="50" max="300" value="150" step="10">
+          <button class="btn btn-primary" id="btn-generate-station-backdrop" style="width:100%; margin-top:10px;">Generate &amp; download station backdrop</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">Preview a backdrop file</div>
+        <div class="group-hint">Load a .picobkdr file to sanity-check it before shipping — this parses the exact same bytes your Kotlin loader would read, and draws them with plain shapes so you can eyeball whether the geometry looks right.</div>
+        <input type="file" id="backdrop-preview-upload" accept=".picobkdr,.bin,application/octet-stream" style="width:100%; margin-bottom:8px; font-size:12px;">
+        <div id="backdrop-preview-status" style="font-size:11px; color:var(--text-dim); margin-bottom:8px; min-height:16px;"></div>
+        <canvas id="backdrop-preview-canvas" width="600" height="450" style="width:100%; height:auto; background:#0a0a0a; border-radius:8px; display:none;"></canvas>
+      </div>
+    </div>
+
+    <div id="panel-footer">
+      <div id="status">Loading base style from OpenFreeMap…</div>
+      <button class="btn btn-primary" id="btn-copy">Copy style JSON</button>
+      <button class="btn btn-secondary" id="btn-download">Download style.json</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const PRESETS = {
+  darkMatter: {
+    background: '#0c0c0c', water: '#050507', green: '#121412',
+    roadMajor: '#6b6b6b', roadMinor: '#3f3f3f', building: '#1a1a1a',
+    labelText: '#ffffff', labelHalo: '#000000'
+  },
+  midnight: {
+    background: '#0a1020', water: '#05070f', green: '#0e1a16',
+    roadMajor: '#5c7aa8', roadMinor: '#2c3d5c', building: '#141d33',
+    labelText: '#ffffff', labelHalo: '#05070f'
+  },
+  paper: {
+    background: '#f4f1ea', water: '#c9dce8', green: '#d8e6d2',
+    roadMajor: '#8a8272', roadMinor: '#c4bda9', building: '#e5decf',
+    labelText: '#000000', labelHalo: '#f4f1ea'
+  },
+  voyager: {
+    // Pulled directly from CARTO's actual Voyager style.json, not guessed —
+    // cream background, blue-gray water, pale green parks, warm tan major
+    // roads, white minor roads, and the signature steel-blue place labels.
+    background: '#fbf8f3', water: '#b0d0d6', green: '#e0ecd3',
+    roadMajor: '#fbdb98', roadMinor: '#ffffff', building: '#e4dcd0',
+    labelText: '#000000', labelHalo: '#f2f5f8'
+  }
+};
+
+let map;
+let styleLoaded = false;
+let layerBuckets = null;
+
+function classifyLayers(style) {
+  const buckets = { background: [], water: [], green: [], roadMajor: [], roadMinor: [], building: [], labels: [] };
+  const GREEN_LAYERS = ['park', 'landcover', 'landuse', 'wood', 'grass'];
+  const WATER_LAYERS = ['water', 'waterway'];
+  const MAJOR_CLASSES = ['motorway', 'trunk', 'primary', 'secondary'];
+
+  for (const layer of style.layers) {
+    const sl = layer['source-layer'];
+    if (layer.type === 'background') {
+      buckets.background.push(layer.id);
+    } else if (layer.type === 'symbol') {
+      buckets.labels.push(layer.id);
+    } else if (sl && WATER_LAYERS.includes(sl)) {
+      buckets.water.push(layer.id);
+    } else if (sl && GREEN_LAYERS.some(g => sl.includes(g))) {
+      buckets.green.push(layer.id);
+    } else if (sl === 'building') {
+      buckets.building.push(layer.id);
+    } else if (sl === 'transportation' && layer.type === 'line') {
+      const cls = layer.filter ? JSON.stringify(layer.filter) : '';
+      const isMajor = MAJOR_CLASSES.some(c => cls.includes(c));
+      (isMajor ? buckets.roadMajor : buckets.roadMinor).push(layer.id);
+    }
+  }
+  return buckets;
+}
+
+function setLayerPaint(layerId, prop, value) {
+  try {
+    if (map.getLayer(layerId)) map.setPaintProperty(layerId, prop, value);
+  } catch (e) { /* layer may not support this property, skip */ }
+}
+
+const BASE_LABEL_SIZE = 16; // matches the slider's default value
+
+function setLayerLayout(layerId, prop, value) {
+  try {
+    if (map.getLayer(layerId)) map.setLayoutProperty(layerId, prop, value);
+  } catch (e) { /* layer may not support this property, skip */ }
+}
+
+// Road shields (motorway/interstate numbers) render as icon-image + text on
+// the SAME symbol layer. Manually scaling icon-size to track text-size never
+// gets the proportion right — the badge starts too small and the text
+// overhangs it at every size. The correct fix is icon-text-fit: it tells
+// MapLibre to resize the badge image to match the text's own bounding box
+// (plus padding), so it always wraps the number correctly at any size,
+// without any manual math. This must be scoped specifically to route-shield
+// layers (source-layer transportation_name) — applying it to every
+// icon-bearing layer would also stretch small place-dot markers into
+// distorted shapes, which is not what we want.
+let shieldLayerIds = [];
+
+function findShieldLayers(style) {
+  const ids = [];
+  for (const layer of style.layers) {
+    if (layer['source-layer'] !== 'transportation_name') continue;
+    const iconImage = (layer.layout || {})['icon-image'];
+    if (iconImage && iconImage !== '') ids.push(layer.id);
+  }
+  return ids;
+}
+
+function setupShieldBadges(ids) {
+  ids.forEach(id => {
+    setLayerLayout(id, 'icon-text-fit', 'both');
+    setLayerLayout(id, 'icon-text-fit-padding', [3, 6, 3, 6]); // top, right, bottom, left
+  });
+}
+
+function applyShieldTextColor(hex) {
+  shieldLayerIds.forEach(id => {
+    setLayerPaint(id, 'text-color', hex);
+    setLayerPaint(id, 'text-halo-width', 0); // badge is opaque — a halo isn't needed and can look muddy
+  });
+}
+
+function applyColor(key, hex) {
+  if (!layerBuckets) return;
+  switch (key) {
+    case 'background':
+      layerBuckets.background.forEach(id => setLayerPaint(id, 'background-color', hex));
+      break;
+    case 'water':
+      layerBuckets.water.forEach(id => {
+        setLayerPaint(id, 'fill-color', hex);
+        setLayerPaint(id, 'line-color', hex);
+      });
+      break;
+    case 'green':
+      layerBuckets.green.forEach(id => setLayerPaint(id, 'fill-color', hex));
+      break;
+    case 'roadMajor':
+      layerBuckets.roadMajor.forEach(id => setLayerPaint(id, 'line-color', hex));
+      break;
+    case 'roadMinor':
+      layerBuckets.roadMinor.forEach(id => setLayerPaint(id, 'line-color', hex));
+      break;
+    case 'building':
+      layerBuckets.building.forEach(id => {
+        setLayerPaint(id, 'fill-color', hex);
+        setLayerPaint(id, 'fill-extrusion-color', hex);
+      });
+      break;
+    case 'labelText':
+      layerBuckets.labels.forEach(id => {
+        if (shieldLayerIds.includes(id)) return; // shields keep their own dedicated color — see "Route shields"
+        setLayerPaint(id, 'text-color', hex);
+      });
+      break;
+    case 'labelHalo':
+      layerBuckets.labels.forEach(id => {
+        if (shieldLayerIds.includes(id)) return;
+        setLayerPaint(id, 'text-halo-color', hex);
+      });
+      break;
+  }
+}
+
+function applyAll(values) {
+  Object.keys(values).forEach(key => {
+    applyColor(key, values[key]);
+    const input = document.getElementById('color-' + key);
+    const span = document.getElementById('val-' + key);
+    if (input) input.value = values[key];
+    if (span) span.textContent = values[key];
+  });
+}
+
+function currentValues() {
+  const keys = ['background','water','green','roadMajor','roadMinor','building','labelText','labelHalo'];
+  const values = {};
+  keys.forEach(k => values[k] = document.getElementById('color-' + k).value);
+  return values;
+}
+
+function setStatus(msg, ok) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = ok ? 'ok' : '';
+}
+
+// --- Typography: discover fonts actually present in the loaded style ---
+function discoverFonts(style) {
+  const seen = new Map(); // key: JSON of font array -> count
+  for (const layer of style.layers) {
+    if (layer.type !== 'symbol') continue;
+    const layout = layer.layout || {};
+    const font = layout['text-font'];
+    if (Array.isArray(font)) {
+      const key = JSON.stringify(font);
+      seen.set(key, (seen.get(key) || 0) + 1);
+    }
+  }
+  return [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([key]) => JSON.parse(key));
+}
+
+function populateFontSelect(fontStacks) {
+  const select = document.getElementById('font-select');
+  select.innerHTML = '';
+  if (fontStacks.length === 0) {
+    select.innerHTML = '<option>No fonts found in style</option>';
+    select.disabled = true;
+    return;
+  }
+  fontStacks.forEach(stack => {
+    const opt = document.createElement('option');
+    opt.value = JSON.stringify(stack);
+    opt.textContent = stack.join(' + ');
+    select.appendChild(opt);
+  });
+  select.disabled = false;
+  // Default to a Bold variant when the style actually offers one, rather
+  // than whichever stack happened to be most common (usually Regular) —
+  // only ever picks from fonts confirmed present, same safety guarantee
+  // as the rest of this discovery-based approach.
+  const boldStack = fontStacks.find(stack => stack.some(f => /bold/i.test(f)));
+  select.value = JSON.stringify(boldStack || fontStacks[0]);
+}
+
+function getDefaultFontStack(fontStacks) {
+  return fontStacks.find(stack => stack.some(f => /bold/i.test(f))) || fontStacks[0];
+}
+
+function setFontForAllLabels(fontStack) {
+  if (!layerBuckets) return;
+  layerBuckets.labels.forEach(id => setLayerLayout(id, 'text-font', fontStack));
+}
+
+function setSizeForAllLabels(size) {
+  if (!layerBuckets) return;
+  // Replaces any zoom-based text-size expression with a flat value — fine for a
+  // fixed-zoom-range screen like the Light Phone map view. Shield badges resize
+  // automatically via icon-text-fit (set once at load), so no icon math here.
+  layerBuckets.labels.forEach(id => setLayerLayout(id, 'text-size', size));
+}
+
+// --- Categories: classify layers into show/hide groups.
+//
+// Important subtlety: many modern vector styles (this one likely included)
+// don't draw one layer per POI category — they draw ONE combined "poi" layer
+// for many categories at once, and pick each point's icon via a match
+// expression on icon-image based on its class, rather than filtering the
+// layer itself. Scanning only `filter` misses that entirely: a shared layer
+// covering churches, shops, AND transit stops never matches any single
+// category's keyword list, falls into the catch-all bucket, and unchecking
+// e.g. "Transit" does nothing to it because those stops were never actually
+// counted as transit.
+//
+// Fix: scan filter + layout + paint together (icon-image expressions live in
+// layout, not filter). If a layer's content only points to ONE category, just
+// bucket it directly — no extra work needed. If it references MULTIPLE
+// categories (the merged-layer case), split it: clone the layer once per
+// category with an added class filter, add a residual clone for anything
+// unrecognized, and hide the original. Each clone can then be toggled on its
+// own.
+const CATEGORY_CLASS_LISTS = {
+  worship: ['place_of_worship', 'wayside_cross', 'wayside_shrine'],
+  transit: ['rail', 'transit', 'subway', 'tram', 'light_rail', 'funicular', 'monorail', 'aerialway', 'ferry', 'bus'],
+  health: ['hospital', 'clinic', 'doctors', 'dentist', 'pharmacy', 'veterinary'],
+  education: ['school', 'university', 'college', 'kindergarten', 'library', 'music_school'],
+  parksRec: ['park', 'picnic_site', 'playground', 'pitch', 'golf', 'garden', 'zoo', 'stadium', 'swimming', 'water_park', 'beach', 'viewpoint', 'campsite']
+};
+
+function matchedCategories(layer) {
+  const combinedText = JSON.stringify({ filter: layer.filter || null, layout: layer.layout || {}, paint: layer.paint || {} });
+  return Object.keys(CATEGORY_CLASS_LISTS).filter(cat =>
+    CATEGORY_CLASS_LISTS[cat].some(cls => combinedText.includes('"' + cls))
+  );
+}
+
+function classifyAndSplitCategoryLayers(mapInstance) {
+  const buckets = { streetNames: [], transit: [], worship: [], parksRec: [], health: [], education: [], businesses: [] };
+  const style = mapInstance.getStyle();
+
+  for (const layer of style.layers) {
+    const sl = layer['source-layer'];
+    if (!sl) continue;
+
+    if (sl === 'transportation_name' || sl === 'housenumber') {
+      buckets.streetNames.push(layer.id);
+    } else if (sl === 'transportation' && layer.type === 'line') {
+      const filterText = JSON.stringify(layer.filter || {});
+      if (CATEGORY_CLASS_LISTS.transit.some(c => filterText.includes(c))) {
+        buckets.transit.push(layer.id);
+      }
+    } else if ((sl === 'poi' || sl === 'poi_label') && layer.type === 'symbol') {
+      const cats = matchedCategories(layer);
+
+      if (cats.length === 0) {
+        buckets.businesses.push(layer.id);
+      } else if (cats.length === 1) {
+        buckets[cats[0]].push(layer.id);
+      } else {
+        // Merged layer covering multiple categories — split it into clones.
+        const allMatchedClasses = [];
+        cats.forEach(cat => {
+          const classes = CATEGORY_CLASS_LISTS[cat];
+          allMatchedClasses.push(...classes);
+          const clone = JSON.parse(JSON.stringify(layer));
+          clone.id = layer.id + '__cat_' + cat;
+          const catFilter = ['in', ['get', 'class'], ['literal', classes]];
+          clone.filter = layer.filter ? ['all', layer.filter, catFilter] : catFilter;
+          try {
+            mapInstance.addLayer(clone, layer.id);
+            buckets[cat].push(clone.id);
+          } catch (e) { /* if this style's filter dialect rejects the clone, skip it */ }
+        });
+
+        const residual = JSON.parse(JSON.stringify(layer));
+        residual.id = layer.id + '__cat_other';
+        const residualFilter = ['!', ['in', ['get', 'class'], ['literal', allMatchedClasses]]];
+        residual.filter = layer.filter ? ['all', layer.filter, residualFilter] : residualFilter;
+        try {
+          mapInstance.addLayer(residual, layer.id);
+          buckets.businesses.push(residual.id);
+        } catch (e) { /* fall back to leaving the original visible below */ }
+
+        // Hide the original merged layer now that its clones cover it.
+        setLayerLayout(layer.id, 'visibility', 'none');
+      }
+    }
+  }
+  return buckets;
+}
+
+let infoBuckets = null;
+
+function populateCategoryCounts(buckets) {
+  Object.keys(buckets).forEach(key => {
+    const countEl = document.getElementById('count-' + key);
+    const checkbox = document.querySelector('.cat-checkbox[data-cat="' + key + '"]');
+    const count = buckets[key].length;
+    if (countEl) countEl.textContent = count + (count === 1 ? ' layer' : ' layers');
+    if (checkbox) checkbox.disabled = count === 0;
+  });
+}
+
+function toggleCategory(key, visible) {
+  if (!infoBuckets || !infoBuckets[key]) return;
+  infoBuckets[key].forEach(id => setLayerLayout(id, 'visibility', visible ? 'visible' : 'none'));
+}
+
+// Init map
+map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/liberty',
+  center: [-71.4128, 41.8240], // Providence, RI — Pico Transit home turf
+  zoom: 13,
+  attributionControl: true
+});
+
+map.on('load', () => {
+  document.getElementById('loading').style.display = 'none';
+  const style = map.getStyle();
+  layerBuckets = classifyLayers(style);
+  styleLoaded = true;
+
+  shieldLayerIds = findShieldLayers(style);
+  setupShieldBadges(shieldLayerIds);
+
+  applyAll(currentValues()); // apply the Dark Matter defaults already in the inputs (skips shields)
+  applyShieldTextColor(document.getElementById('color-shieldText').value);
+
+  const fontStacks = discoverFonts(style);
+  populateFontSelect(fontStacks);
+  if (fontStacks.length > 0) setFontForAllLabels(getDefaultFontStack(fontStacks));
+  setSizeForAllLabels(16);
+  document.getElementById('size-range').disabled = false;
+
+  // Split any merged POI layers into per-category clones now, so each clone
+  // inherits the colors/font/size already applied above.
+  infoBuckets = classifyAndSplitCategoryLayers(map);
+
+  // Refresh the color/label bucket so later live edits (color pickers, font,
+  // size slider) also reach the newly-added clone layers, not just the
+  // originals that existed before the split.
+  layerBuckets = classifyLayers(map.getStyle());
+
+  populateCategoryCounts(infoBuckets);
+  document.querySelectorAll('.cat-checkbox').forEach(cb => {
+    if (infoBuckets[cb.dataset.cat] && infoBuckets[cb.dataset.cat].length > 0) cb.disabled = false;
+  });
+
+  // Pico Transit already pins its own transit stops on top of the map, so the
+  // base map's own transit points/lines would just be redundant duplicates —
+  // default that category off rather than making the user turn it off manually.
+  toggleCategory('transit', false);
+
+  setStatus('Base map loaded — colors and type are live.', true);
+});
+
+map.on('error', () => {
+  document.getElementById('loading').textContent = 'Could not load base map. Check your connection.';
+});
+
+// Wire up color inputs
+['background','water','green','roadMajor','roadMinor','building','labelText','labelHalo'].forEach(key => {
+  document.getElementById('color-' + key).addEventListener('input', (e) => {
+    document.getElementById('val-' + key).textContent = e.target.value;
+    applyColor(key, e.target.value);
+  });
+});
+document.getElementById('color-shieldText').addEventListener('input', (e) => {
+  document.getElementById('val-shieldText').textContent = e.target.value;
+  applyShieldTextColor(e.target.value);
+});
+
+// Wire up typography inputs
+document.getElementById('font-select').addEventListener('change', (e) => {
+  setFontForAllLabels(JSON.parse(e.target.value));
+});
+document.getElementById('size-range').addEventListener('input', (e) => {
+  const size = parseInt(e.target.value, 10);
+  document.getElementById('size-value').textContent = size + 'px';
+  setSizeForAllLabels(size);
+});
+
+// Wire up category checkboxes
+document.querySelectorAll('.cat-checkbox').forEach(cb => {
+  cb.addEventListener('change', (e) => {
+    toggleCategory(e.target.dataset.cat, e.target.checked);
+  });
+});
+
+// Presets
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const preset = PRESETS[btn.dataset.preset];
+    applyAll(preset);
+    setStatus('Applied "' + btn.textContent + '" preset.', true);
+  });
+});
+
+// Export
+document.getElementById('btn-copy').addEventListener('click', async () => {
+  if (!styleLoaded) return;
+  const json = JSON.stringify(map.getStyle(), null, 2);
+  try {
+    await navigator.clipboard.writeText(json);
+    setStatus('Style JSON copied to clipboard.', true);
+  } catch (e) {
+    setStatus('Could not copy — try Download instead.', false);
+  }
+});
+
+document.getElementById('btn-download').addEventListener('click', () => {
+  if (!styleLoaded) return;
+  const json = JSON.stringify(map.getStyle(), null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'pico-transit-style.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  setStatus('Downloaded pico-transit-style.json', true);
+});
+
+// ============================================================
+// Backdrop file generator
+//
+// Produces a small custom binary file per agency containing only
+// flattened, simplified backdrop geometry (water, land, roads,
+// buildings) — no labels, no POIs, no style rules. Meant to be read
+// with plain byte parsing and drawn with plain Canvas calls on-device,
+// with no map-rendering engine involved at all.
+//
+// How it works: MapLibre only gives you features for tiles it has
+// actually loaded and rendered, so to cover an entire agency's area
+// (which is usually much bigger than one screen), this pans the map
+// across a grid of sub-views covering the requested bounding box,
+// waiting for each one to finish loading before reading its features
+// via querySourceFeatures, and accumulating everything into one set.
+// ============================================================
+
+function setBackdropStatus(msg) {
+  document.getElementById('backdrop-status').textContent = msg;
+}
+
+// Find the vector source powering the loaded style dynamically, rather
+// than assuming a specific source id — OpenFreeMap's internal naming
+// isn't something this tool should hardcode a guess about.
+function findVectorSourceId(style) {
+  const entries = Object.entries(style.sources || {});
+  const match = entries.find(([, src]) => src.type === 'vector');
+  return match ? match[0] : null;
+}
+
+// Equirectangular-ish local projection: good enough for a city/state-scale
+// visual backdrop, not survey-grade — converts lng/lat into meters relative
+// to a chosen origin point, which is all plain Canvas drawing needs.
+function projectLocal(lng, lat, originLng, originLat) {
+  const R = 6371000;
+  const rad = Math.PI / 180;
+  const x = (lng - originLng) * rad * R * Math.cos(originLat * rad);
+  const y = (lat - originLat) * rad * R;
+  return [x, y];
+}
+
+function unprojectLocal(x, y, originLng, originLat) {
+  const R = 6371000;
+  const rad = Math.PI / 180;
+  const lat = originLat + y / (rad * R);
+  const lng = originLng + x / (rad * R * Math.cos(originLat * rad));
+  return [lng, lat];
+}
+
+// --- Stop parsing & clustering ---
+// Minimal CSV line splitter that respects quoted fields (stop names in
+// GTFS stops.txt sometimes contain commas inside quotes).
+function parseCsvLine(line) {
+  const fields = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (line[i + 1] === '"') { cur += '"'; i++; }
+        else { inQuotes = false; }
+      } else cur += c;
+    } else {
+      if (c === '"') inQuotes = true;
+      else if (c === ',') { fields.push(cur); cur = ''; }
+      else cur += c;
+    }
+  }
+  fields.push(cur);
+  return fields.map(f => f.trim());
+}
+
+// Parses either a full GTFS stops.txt (using its header to find stop_lat/
+// stop_lon, wherever those columns happen to be) or a plain "lat,lng" per
+// line as a fallback for anyone who doesn't have the full file handy.
+function parseStopsText(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+  if (lines.length === 0) return [];
+
+  const header = parseCsvLine(lines[0]).map(h => h.toLowerCase());
+  const latIdx = header.indexOf('stop_lat');
+  const lonIdx = header.indexOf('stop_lon');
+
+  const stops = [];
+  if (latIdx !== -1 && lonIdx !== -1) {
+    for (let i = 1; i < lines.length; i++) {
+      const fields = parseCsvLine(lines[i]);
+      const lat = parseFloat(fields[latIdx]);
+      const lng = parseFloat(fields[lonIdx]);
+      if (!isNaN(lat) && !isNaN(lng)) stops.push({ lat, lng });
+    }
+  } else {
+    // Fallback: treat every line (including the first) as "lat,lng".
+    lines.forEach(line => {
+      const parts = line.split(',').map(s => parseFloat(s.trim()));
+      if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+        stops.push({ lat: parts[0], lng: parts[1] });
+      }
+    });
+  }
+  return stops;
+}
+
+// Detects "stations" — either proper GTFS location_type=1 rows, or, for
+// feeds like this one that instead use parent_station as an informal
+// grouping tag on ordinary stops (RIPTA's stops.txt does exactly this,
+// e.g. several stops sharing "kepl" for Kennedy Plaza), groups stops that
+// share a parent_station value and treats each group's centroid as a
+// station point. Returns an empty array if neither pattern is present.
+function extractStationsFromGtfs(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+  if (lines.length === 0) return [];
+
+  const header = parseCsvLine(lines[0]).map(h => h.toLowerCase());
+  const latIdx = header.indexOf('stop_lat');
+  const lonIdx = header.indexOf('stop_lon');
+  const typeIdx = header.indexOf('location_type');
+  const parentIdx = header.indexOf('parent_station');
+  if (latIdx === -1 || lonIdx === -1) return [];
+
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const f = parseCsvLine(lines[i]);
+    const lat = parseFloat(f[latIdx]);
+    const lng = parseFloat(f[lonIdx]);
+    if (isNaN(lat) || isNaN(lng)) continue;
+    rows.push({
+      lat, lng,
+      locationType: typeIdx !== -1 ? f[typeIdx] : '',
+      parentStation: parentIdx !== -1 ? f[parentIdx] : ''
+    });
+  }
+
+  const properStations = rows.filter(r => r.locationType === '1');
+  if (properStations.length > 0) {
+    return properStations.map(r => ({ lat: r.lat, lng: r.lng }));
+  }
+
+  const groups = new Map();
+  rows.forEach(r => {
+    if (!r.parentStation) return;
+    const g = groups.get(r.parentStation) || { sumLat: 0, sumLng: 0, count: 0 };
+    g.sumLat += r.lat; g.sumLng += r.lng; g.count += 1;
+    groups.set(r.parentStation, g);
+  });
+  return [...groups.values()].map(g => ({ lat: g.sumLat / g.count, lng: g.sumLng / g.count }));
+}
+
+// --- GTFS zip loading ---
+async function extractStopsTextFromZip(arrayBuffer) {
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  const entry = Object.keys(zip.files).find(name => name.toLowerCase().endsWith('stops.txt'));
+  if (!entry) throw new Error('No stops.txt found inside this zip.');
+  return zip.files[entry].async('string');
+}
+
+function applyLoadedStopsText(stopsText, sourceLabel) {
+  document.getElementById('stops-input').value = stopsText;
+  const stations = extractStationsFromGtfs(stopsText);
+  window._picoDetectedStations = stations;
+  const stationSection = document.getElementById('station-section');
+  if (stations.length > 0) {
+    stationSection.style.display = 'block';
+    document.getElementById('station-count-hint').textContent =
+      'Detected ' + stations.length + ' station' + (stations.length === 1 ? '' : 's') + ' from ' + sourceLabel + ' — generate a separate, tighter-zoom backdrop for the Station screen.';
+  } else {
+    stationSection.style.display = 'none';
+  }
+}
+
+// Snaps nearby stops into shared grid cells so a dense downtown doesn't
+// scan the same few blocks hundreds of times — each occupied cell becomes
+// ONE scan area (centered on the average position of the stops inside it)
+// instead of one scan per stop.
+function clusterStops(stops, cellSizeMeters) {
+  if (stops.length === 0) return { clusters: [], origin: [0, 0] };
+
+  const originLng = stops.reduce((s, p) => s + p.lng, 0) / stops.length;
+  const originLat = stops.reduce((s, p) => s + p.lat, 0) / stops.length;
+
+  const cells = new Map(); // key -> { sumX, sumY, count }
+  stops.forEach(({ lat, lng }) => {
+    const [x, y] = projectLocal(lng, lat, originLng, originLat);
+    const key = Math.floor(x / cellSizeMeters) + ',' + Math.floor(y / cellSizeMeters);
+    const cell = cells.get(key) || { sumX: 0, sumY: 0, count: 0 };
+    cell.sumX += x; cell.sumY += y; cell.count += 1;
+    cells.set(key, cell);
+  });
+
+  const clusters = [...cells.values()].map(cell => {
+    const [lng, lat] = unprojectLocal(cell.sumX / cell.count, cell.sumY / cell.count, originLng, originLat);
+    return { lat, lng };
+  });
+
+  return { clusters, origin: [originLng, originLat] };
+}
+
+function bufferBounds(lat, lng, radiusMeters) {
+  const R = 6371000;
+  const dLat = (radiusMeters / R) * (180 / Math.PI);
+  const dLng = (radiusMeters / (R * Math.cos(lat * Math.PI / 180))) * (180 / Math.PI);
+  return [[lng - dLng, lat - dLat], [lng + dLng, lat + dLat]];
+}
+
+// Classic Douglas-Peucker simplification, operating on already-projected
+// [x,y] meter-space points so the tolerance means "meters", not "degrees".
+function simplifyLine(points, tolerance) {
+  if (points.length <= 2 || tolerance <= 0) return points;
+  const sqTolerance = tolerance * tolerance;
+
+  function sqSegDist(p, p1, p2) {
+    let [x, y] = p, [x1, y1] = p1, [x2, y2] = p2;
+    let dx = x2 - x1, dy = y2 - y1;
+    if (dx !== 0 || dy !== 0) {
+      const t = ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy);
+      if (t > 1) { x1 = x2; y1 = y2; }
+      else if (t > 0) { x1 += dx * t; y1 += dy * t; }
+    }
+    dx = x - x1; dy = y - y1;
+    return dx * dx + dy * dy;
+  }
+
+  function simplifyRec(pts, first, last, out) {
+    let maxDist = sqTolerance, index = -1;
+    for (let i = first + 1; i < last; i++) {
+      const dist = sqSegDist(pts[i], pts[first], pts[last]);
+      if (dist > maxDist) { index = i; maxDist = dist; }
+    }
+    if (index > -1) {
+      if (index - first > 1) simplifyRec(pts, first, index, out);
+      out.push(pts[index]);
+      if (last - index > 1) simplifyRec(pts, index, last, out);
+    }
+  }
+
+  const out = [points[0]];
+  simplifyRec(points, 0, points.length - 1, out);
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+// Flattens GeoJSON-style geometry (Polygon/MultiPolygon/LineString/
+// MultiLineString) into a plain array of point-sequences. Polygon holes
+// are dropped — a backdrop only needs the outer shape, not interior detail.
+function flattenGeometry(geometry) {
+  const rings = [];
+  const { type, coordinates } = geometry;
+  if (type === 'Polygon') {
+    if (coordinates[0]) rings.push(coordinates[0]);
+  } else if (type === 'MultiPolygon') {
+    coordinates.forEach(poly => { if (poly[0]) rings.push(poly[0]); });
+  } else if (type === 'LineString') {
+    rings.push(coordinates);
+  } else if (type === 'MultiLineString') {
+    coordinates.forEach(line => rings.push(line));
+  }
+  return rings;
+}
+
+// Cheap running size estimate (raw point counts × 8 bytes, ignoring the
+// simplification/header overhead the real serializer applies) — good enough
+// for a live "roughly how big is this getting" readout without re-running
+// full Douglas-Peucker simplification on every checkpoint.
+function estimateRawSizeBytes(collected) {
+  let points = 0;
+  collected.water.forEach(r => points += r.length);
+  collected.land.forEach(r => points += r.length);
+  collected.roads.forEach(r => points += r.points.length);
+  if (collected.includeBuildings) collected.buildings.forEach(r => points += r.length);
+  return points * 8;
+}
+
+function collectFeaturesFromViewport(mapInstance, sourceId, collected, seen) {
+  const WATER_LAYERS = ['water', 'waterway'];
+  const LAND_LAYERS = ['landcover', 'landuse', 'park'];
+
+  const grab = (sourceLayers, bucket) => {
+    sourceLayers.forEach(sl => {
+      let feats;
+      try { feats = mapInstance.querySourceFeatures(sourceId, { sourceLayer: sl }); }
+      catch (e) { return; }
+      feats.forEach(f => {
+        const key = sl + ':' + (f.id !== undefined ? f.id : JSON.stringify(f.geometry.coordinates).slice(0, 40));
+        if (seen.has(key)) return;
+        seen.add(key);
+        flattenGeometry(f.geometry).forEach(ring => bucket.push(ring));
+      });
+    });
+  };
+
+  grab(WATER_LAYERS, collected.water);
+  grab(LAND_LAYERS, collected.land);
+  if (collected.includeBuildings) grab(['building'], collected.buildings);
+
+  let roadFeats;
+  try { roadFeats = mapInstance.querySourceFeatures(sourceId, { sourceLayer: 'transportation' }); }
+  catch (e) { roadFeats = []; }
+  const MAJOR_CLASSES = ['motorway', 'trunk', 'primary', 'secondary'];
+  roadFeats.forEach(f => {
+    const key = 'transportation:' + (f.id !== undefined ? f.id : JSON.stringify(f.geometry.coordinates).slice(0, 40));
+    if (seen.has(key)) return;
+    seen.add(key);
+    const isMajor = MAJOR_CLASSES.includes(f.properties && f.properties.class);
+    flattenGeometry(f.geometry).forEach(ring => collected.roads.push({ points: ring, major: isMajor }));
+  });
+}
+
+// Spins up a hidden, off-screen MapLibre instance so multiple areas can be
+// scanned concurrently instead of one at a time. Position is off-screen
+// rather than display:none — browsers pause rendering (and therefore tile
+// loading) for display:none elements, but off-screen-and-visible elements
+// render normally. Sized to pxW×pxH so the caller controls exactly how much
+// ground a fixed zoom level covers, rather than letting fitBounds decide.
+function createHiddenMapInstance(containerId, pxW, pxH) {
+  const div = document.createElement('div');
+  div.id = containerId;
+  div.style.cssText = 'position:absolute; top:-9999px; left:-9999px; width:' + pxW + 'px; height:' + pxH + 'px;';
+  document.body.appendChild(div);
+  const hiddenMap = new maplibregl.Map({
+    container: containerId,
+    style: 'https://tiles.openfreemap.org/styles/liberty',
+    center: map.getCenter(),
+    zoom: TARGET_SCAN_ZOOM,
+    attributionControl: false
+  });
+  return new Promise(resolve => hiddenMap.on('load', () => resolve(hiddenMap)));
+}
+
+function resizeHiddenMap(mapInstance, pxW, pxH) {
+  const el = mapInstance.getContainer();
+  el.style.width = pxW + 'px';
+  el.style.height = pxH + 'px';
+  mapInstance.resize();
+}
+
+// Ground distance one screen pixel covers at a given zoom/latitude — the
+// same relationship that determines what fits in a Map screen viewport,
+// used here in reverse to size a scan canvas for a target zoom.
+function metersPerPixelAtZoom(zoom, lat) {
+  return 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, zoom);
+}
+
+// Fixed at 17 to match the Map screen's widest (least-magnified) zoom —
+// scanning at this zoom guarantees at least this much detail is present;
+// scanning at a lower zoom would risk missing buildings/minor roads that
+// don't exist in the vector data until this zoom or higher.
+const TARGET_SCAN_ZOOM = 17;
+const MAX_SCAN_CANVAS_PX = 4096; // safe across most GPUs/browsers
+
+// Groups nearby fine-grained clusters into larger scan "regions" — each
+// region becomes ONE fitted-canvas scan instead of many small overlapping
+// ones, cutting total scan count for dense areas (a whole downtown can
+// become a single region) while isolated rural clusters just end up as
+// their own single-member region. Every region is scanned at the SAME
+// target zoom regardless of its size — only the canvas dimensions grow,
+// capped at MAX_SCAN_CANVAS_PX — so detail level never degrades, unlike
+// zooming out to fit more area would.
+function buildRegions(clusters, bufferRadius) {
+  if (clusters.length === 0) return [];
+
+  const originLng = clusters.reduce((s, c) => s + c.lng, 0) / clusters.length;
+  const originLat = clusters.reduce((s, c) => s + c.lat, 0) / clusters.length;
+  const mpp = metersPerPixelAtZoom(TARGET_SCAN_ZOOM, originLat);
+
+  // How much ground a max-size canvas can hold, minus margin for the
+  // buffer radius needed around whichever cluster ends up at a region's edge.
+  const maxSpanMeters = Math.max(MAX_SCAN_CANVAS_PX * mpp - 2 * bufferRadius, bufferRadius * 2);
+  const cellSize = maxSpanMeters / Math.SQRT2; // keeps a cell's diagonal within budget
+
+  const cells = new Map();
+  clusters.forEach(c => {
+    const [x, y] = projectLocal(c.lng, c.lat, originLng, originLat);
+    const key = Math.floor(x / cellSize) + ',' + Math.floor(y / cellSize);
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(c);
+  });
+
+  const regions = [];
+  cells.forEach(members => {
+    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+    members.forEach(c => {
+      if (c.lat < minLat) minLat = c.lat; if (c.lat > maxLat) maxLat = c.lat;
+      if (c.lng < minLng) minLng = c.lng; if (c.lng > maxLng) maxLng = c.lng;
+    });
+    const centerLat = (minLat + maxLat) / 2, centerLng = (minLng + maxLng) / 2;
+
+    const dLat = (bufferRadius / 6371000) * (180 / Math.PI);
+    const dLng = (bufferRadius / (6371000 * Math.cos(centerLat * Math.PI / 180))) * (180 / Math.PI);
+    const widthMeters = ((maxLng - minLng) + 2 * dLng) * (Math.PI / 180) * 6371000 * Math.cos(centerLat * Math.PI / 180);
+    const heightMeters = ((maxLat - minLat) + 2 * dLat) * (Math.PI / 180) * 6371000;
+
+    const localMpp = metersPerPixelAtZoom(TARGET_SCAN_ZOOM, centerLat);
+    let pxW = Math.min(Math.max(Math.ceil(widthMeters / localMpp) + 40, 300), MAX_SCAN_CANVAS_PX);
+    let pxH = Math.min(Math.max(Math.ceil(heightMeters / localMpp) + 40, 300), MAX_SCAN_CANVAS_PX);
+
+    regions.push({ centerLat, centerLng, pxW, pxH, memberCount: members.length });
+  });
+  return regions;
+}
+
+// Scans regions (built from clustered stops) using `numWorkers` concurrent
+// hidden map instances — each region is one fixed-zoom, appropriately-sized
+// canvas capture, so a dense downtown becomes one scan instead of dozens,
+// while sparse areas each remain their own small, cheap scan.
+async function scanClusters(clusters, bufferRadius, includeBuildings, onProgress, numWorkers) {
+  const regions = buildRegions(clusters, bufferRadius);
+  if (regions.length === 0) return { water: [], land: [], roads: [], buildings: [], includeBuildings };
+
+  numWorkers = Math.max(1, Math.min(numWorkers || 1, regions.length));
+
+  const workerMaps = await Promise.all(
+    Array.from({ length: numWorkers }, (_, i) => createHiddenMapInstance('pico-parallel-map-' + i, 400, 400))
+  );
+
+  const sourceId = findVectorSourceId(workerMaps[0].getStyle());
+  if (!sourceId) throw new Error('Could not find a vector source in the loaded style.');
+
+  const collected = { water: [], land: [], roads: [], buildings: [], includeBuildings };
+  const seen = new Set();
+  let completed = 0;
+  const total = regions.length;
+
+  // Round-robin so each worker gets a mix of dense (big-canvas) and sparse
+  // (small-canvas) regions, rather than one worker getting stuck with every
+  // large region while others finish their small ones early and sit idle.
+  const chunks = Array.from({ length: numWorkers }, () => []);
+  regions.forEach((r, i) => chunks[i % numWorkers].push(r));
+
+  async function runWorker(workerMap, myRegions) {
+    for (const region of myRegions) {
+      resizeHiddenMap(workerMap, region.pxW, region.pxH);
+      await new Promise(resolve => {
+        workerMap.jumpTo({ center: [region.centerLng, region.centerLat], zoom: TARGET_SCAN_ZOOM });
+        workerMap.once('idle', resolve);
+      });
+      collectFeaturesFromViewport(workerMap, sourceId, collected, seen);
+      completed++;
+      onProgress(completed, total, collected, region.memberCount);
+    }
+  }
+
+  await Promise.all(workerMaps.map((wm, i) => runWorker(wm, chunks[i])));
+
+  workerMaps.forEach(wm => {
+    const containerId = wm.getContainer().id;
+    wm.remove();
+    const el = document.getElementById(containerId);
+    if (el) el.remove();
+  });
+
+  return collected;
+}
+
+// --- Binary serialization ---
+// A small resizable byte buffer writer, since the final size isn't known
+// up front (it depends on how much geometry falls inside the bbox).
+function createByteWriter() {
+  let buf = new ArrayBuffer(1 << 20);
+  let view = new DataView(buf);
+  let offset = 0;
+  function ensure(extra) {
+    if (offset + extra <= buf.byteLength) return;
+    let newSize = buf.byteLength * 2;
+    while (newSize < offset + extra) newSize *= 2;
+    const newBuf = new ArrayBuffer(newSize);
+    new Uint8Array(newBuf).set(new Uint8Array(buf));
+    buf = newBuf;
+    view = new DataView(buf);
+  }
+  return {
+    writeUint8(v) { ensure(1); view.setUint8(offset, v); offset += 1; },
+    writeUint16(v) { ensure(2); view.setUint16(offset, v, true); offset += 2; },
+    writeUint32(v) { ensure(4); view.setUint32(offset, v, true); offset += 4; },
+    writeFloat32(v) { ensure(4); view.setFloat32(offset, v, true); offset += 4; },
+    writeFloat64(v) { ensure(8); view.setFloat64(offset, v, true); offset += 8; },
+    finish() { return buf.slice(0, offset); }
+  };
+}
+
+function serializeBackdrop(collected, origin, tolerance) {
+  const w = createByteWriter();
+
+  // Header: magic bytes "PICOBKDR", version, origin lng/lat as float64.
+  'PICOBKDR'.split('').forEach(ch => w.writeUint8(ch.charCodeAt(0)));
+  w.writeUint8(1); // format version
+  w.writeFloat64(origin[0]);
+  w.writeFloat64(origin[1]);
+
+  function writeRingSet(rings) {
+    const projected = rings
+      .map(ring => simplifyLine(ring.map(([lng, lat]) => projectLocal(lng, lat, origin[0], origin[1])), tolerance))
+      .filter(ring => ring.length >= 2);
+    w.writeUint32(projected.length);
+    projected.forEach(ring => {
+      w.writeUint16(Math.min(ring.length, 65535));
+      ring.slice(0, 65535).forEach(([x, y]) => { w.writeFloat32(x); w.writeFloat32(y); });
+    });
+  }
+
+  writeRingSet(collected.water);
+  writeRingSet(collected.land);
+
+  // Roads carry one extra byte per shape (major/minor) for stroke-width hints.
+  const projectedRoads = collected.roads
+    .map(r => ({ major: r.major, points: simplifyLine(r.points.map(([lng, lat]) => projectLocal(lng, lat, origin[0], origin[1])), tolerance) }))
+    .filter(r => r.points.length >= 2);
+  w.writeUint32(projectedRoads.length);
+  projectedRoads.forEach(r => {
+    w.writeUint8(r.major ? 1 : 0);
+    w.writeUint16(Math.min(r.points.length, 65535));
+    r.points.slice(0, 65535).forEach(([x, y]) => { w.writeFloat32(x); w.writeFloat32(y); });
+  });
+
+  writeRingSet(collected.buildings);
+
+  return w.finish();
+}
+
+document.getElementById('backdrop-tolerance').addEventListener('input', (e) => {
+  document.getElementById('tolerance-value').textContent = e.target.value + 'm';
+});
+document.getElementById('backdrop-buffer').addEventListener('input', (e) => {
+  document.getElementById('buffer-value').textContent = e.target.value + 'm';
+});
+document.getElementById('backdrop-cluster').addEventListener('input', (e) => {
+  document.getElementById('cluster-value').textContent = e.target.value + 'm';
+});
+document.getElementById('backdrop-workers').addEventListener('input', (e) => {
+  document.getElementById('workers-value').textContent = e.target.value;
+});
+
+function getClusteringInputs() {
+  const text = document.getElementById('stops-input').value;
+  const cellSize = parseInt(document.getElementById('backdrop-cluster').value, 10);
+  const stops = parseStopsText(text);
+  const { clusters } = clusterStops(stops, cellSize);
+  return { stops, clusters };
+}
+
+document.getElementById('btn-parse-stops').addEventListener('click', () => {
+  const { stops, clusters } = getClusteringInputs();
+  if (stops.length === 0) {
+    document.getElementById('parse-status').textContent = 'No stops found — check the pasted text has a stop_lat/stop_lon header, or is plain "lat,lng" lines.';
+    return;
+  }
+  const bufferRadius = parseInt(document.getElementById('backdrop-buffer').value, 10);
+  const numWorkers = parseInt(document.getElementById('backdrop-workers').value, 10);
+  const regions = buildRegions(clusters, bufferRadius);
+  const secondsPerScan = 1.8; // rough average — larger merged regions take a bit longer per scan than small ones
+  const estMinutes = Math.round((Math.ceil(regions.length / numWorkers) * secondsPerScan) / 60 * 10) / 10;
+  document.getElementById('parse-status').textContent =
+    'Parsed ' + stops.length + ' stops → ' + clusters.length + ' nearby-stop groups → ' + regions.length +
+    ' scan region' + (regions.length === 1 ? '' : 's') + ' after merging (~' + estMinutes + ' min with ' + numWorkers + ' worker' + (numWorkers === 1 ? '' : 's') +
+    '). Large agencies may still be worth splitting into a few regional pastes if this feels too long.';
+});
+
+document.getElementById('btn-generate-backdrop').addEventListener('click', async () => {
+  const agency = document.getElementById('backdrop-agency').value.trim();
+  const bufferRadius = parseInt(document.getElementById('backdrop-buffer').value, 10);
+  const tolerance = parseFloat(document.getElementById('backdrop-tolerance').value);
+  const includeBuildings = document.getElementById('backdrop-buildings').checked;
+
+  if (!agency) { setBackdropStatus('Enter an agency name first.'); return; }
+  if (!styleLoaded) { setBackdropStatus('Wait for the base map to finish loading first.'); return; }
+
+  const { stops, clusters } = getClusteringInputs();
+  if (stops.length === 0) {
+    setBackdropStatus('Paste some stops first — see the box above.');
+    return;
+  }
+
+  const savedCenter = map.getCenter();
+  const savedZoom = map.getZoom();
+
+  const btn = document.getElementById('btn-generate-backdrop');
+  btn.disabled = true;
+  try {
+    const collected = await scanClusters(
+      clusters,
+      bufferRadius,
+      includeBuildings,
+      (i, total, collectedSoFar, memberCount) => {
+        let msg = 'Scanning region ' + i + ' of ' + total + (memberCount > 1 ? ' (' + memberCount + ' nearby areas merged)' : '') + '…';
+        if (i % 20 === 0 || i === total) {
+          const estKb = (estimateRawSizeBytes(collectedSoFar) / 1024).toFixed(0);
+          msg += ' (~' + estKb + ' KB collected so far, before simplification)';
+        }
+        setBackdropStatus(msg);
+      },
+      parseInt(document.getElementById('backdrop-workers').value, 10)
+    );
+
+    setBackdropStatus('Simplifying and packing geometry…');
+    const origin = [
+      stops.reduce((s, p) => s + p.lng, 0) / stops.length,
+      stops.reduce((s, p) => s + p.lat, 0) / stops.length
+    ];
+    const bytes = serializeBackdrop(collected, origin, tolerance);
+
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = agency.toLowerCase().replace(/[^a-z0-9_-]/g, '-') + '-backdrop.picobkdr';
+    a.click();
+    URL.revokeObjectURL(url);
+
+    const sizeKb = (bytes.byteLength / 1024).toFixed(1);
+    setBackdropStatus('Done — ' + sizeKb + ' KB from ' + clusters.length + ' scan areas. Downloaded as "' + a.download + '".');
+  } catch (err) {
+    setBackdropStatus('Something went wrong: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    map.jumpTo({ center: savedCenter, zoom: savedZoom });
+  }
+});
+
+// --- Station backdrop (separate, tighter-zoom output) ---
+document.getElementById('backdrop-station-buffer').addEventListener('input', (e) => {
+  document.getElementById('station-buffer-value').textContent = e.target.value + 'm';
+});
+
+document.getElementById('btn-generate-station-backdrop').addEventListener('click', async () => {
+  const agency = document.getElementById('backdrop-agency').value.trim();
+  const bufferRadius = parseInt(document.getElementById('backdrop-station-buffer').value, 10);
+  const tolerance = parseFloat(document.getElementById('backdrop-tolerance').value);
+  const includeBuildings = document.getElementById('backdrop-buildings').checked;
+  const stations = window._picoDetectedStations || [];
+
+  if (!agency) { setBackdropStatus('Enter an agency name first.'); return; }
+  if (stations.length === 0) { setBackdropStatus('No stations detected — load a GTFS feed with station data first.'); return; }
+  if (!styleLoaded) { setBackdropStatus('Wait for the base map to finish loading first.'); return; }
+
+  const savedCenter = map.getCenter();
+  const savedZoom = map.getZoom();
+  const btn = document.getElementById('btn-generate-station-backdrop');
+  btn.disabled = true;
+  try {
+    const collected = await scanClusters(
+      stations,
+      bufferRadius,
+      includeBuildings,
+      (i, total, collectedSoFar, memberCount) => {
+        let msg = 'Scanning station region ' + i + ' of ' + total + (memberCount > 1 ? ' (' + memberCount + ' nearby stations merged)' : '') + '…';
+        if (i % 20 === 0 || i === total) {
+          const estKb = (estimateRawSizeBytes(collectedSoFar) / 1024).toFixed(0);
+          msg += ' (~' + estKb + ' KB collected so far, before simplification)';
+        }
+        setBackdropStatus(msg);
+      },
+      parseInt(document.getElementById('backdrop-workers').value, 10)
+    );
+    setBackdropStatus('Simplifying and packing geometry…');
+    const origin = [
+      stations.reduce((s, p) => s + p.lng, 0) / stations.length,
+      stations.reduce((s, p) => s + p.lat, 0) / stations.length
+    ];
+    const bytes = serializeBackdrop(collected, origin, tolerance);
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = agency.toLowerCase().replace(/[^a-z0-9_-]/g, '-') + '-stations-backdrop.picobkdr';
+    a.click();
+    URL.revokeObjectURL(url);
+    const sizeKb = (bytes.byteLength / 1024).toFixed(1);
+    setBackdropStatus('Done — ' + sizeKb + ' KB from ' + stations.length + ' stations. Downloaded as "' + a.download + '".');
+  } catch (err) {
+    setBackdropStatus('Something went wrong: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    map.jumpTo({ center: savedCenter, zoom: savedZoom });
+  }
+});
+
+// --- MobilityData search + load ---
+document.getElementById('btn-mdb-search').addEventListener('click', async () => {
+  const token = document.getElementById('mdb-token').value.trim();
+  const query = document.getElementById('mdb-search').value.trim();
+  const resultsEl = document.getElementById('mdb-results');
+  const statusEl = document.getElementById('mdb-status');
+  resultsEl.innerHTML = '';
+
+  if (!token) { statusEl.textContent = 'Paste your MobilityData access token first.'; return; }
+  if (!query) { statusEl.textContent = 'Enter an agency or city name to search.'; return; }
+
+  statusEl.textContent = 'Searching…';
+  try {
+    // The real API uses structured filters, not a generic "search" param —
+    // "provider" does a partial, case-insensitive match on the agency name,
+    // which is the right fit for typing something like "RIPTA" or "Rhode
+    // Island". Response field names below are still my best inference from
+    // documentation rather than a confirmed live schema, so the raw response
+    // is logged to the console — check there if a result looks wrong.
+    const resp = await fetch('https://api.mobilitydatabase.org/v1/gtfs_feeds?provider=' + encodeURIComponent(query) + '&limit=10', {
+      headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' }
+    });
+    const rawText = await resp.text();
+    let data;
+    try { data = JSON.parse(rawText); } catch (e) {
+      console.log('Non-JSON response from MobilityData:', rawText);
+      throw new Error('API did not return JSON (see console for raw response)');
+    }
+    console.log('MobilityData raw response:', data);
+
+    if (!resp.ok) {
+      const detail = data && (data.detail || data.message || data.error);
+      throw new Error('API returned ' + resp.status + (detail ? ': ' + JSON.stringify(detail) : ''));
+    }
+    const feeds = Array.isArray(data) ? data : (data.feeds || data.results || data.data || []);
+
+    if (feeds.length === 0) {
+      statusEl.textContent = 'No feeds found for "' + query + '" — try a shorter or differently-spelled name (e.g. "RIPTA" vs "Rhode Island Public Transit").';
+      return;
+    }
+    statusEl.textContent = feeds.length + ' feed(s) found:';
+
+    feeds.forEach(feed => {
+      const name = feed.provider || feed.feed_name || feed.name || 'Unnamed feed';
+      const downloadUrl =
+        (feed.latest_dataset && (feed.latest_dataset.hosted_url || feed.latest_dataset.download_url)) ||
+        feed.download_url || feed.source_info?.producer_url || null;
+
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 8px; background:#1c1c20; border-radius:6px; font-size:12px;';
+      row.innerHTML = '<span>' + name + '</span>';
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-secondary';
+      btn.style.cssText = 'width:auto; padding:6px 10px; font-size:11px;';
+      btn.textContent = 'Load';
+      btn.addEventListener('click', async () => {
+        if (!downloadUrl) {
+          statusEl.textContent = 'No download URL found for this feed in the API response — check the console (this result was logged there) for its actual field names.';
+          console.log('Feed with no resolvable download URL:', feed);
+          return;
+        }
+        statusEl.textContent = 'Fetching ' + name + '…';
+        try {
+          const zipResp = await fetch(downloadUrl);
+          if (!zipResp.ok) throw new Error('Download returned ' + zipResp.status);
+          const buf = await zipResp.arrayBuffer();
+          const stopsText = await extractStopsTextFromZip(buf);
+          applyLoadedStopsText(stopsText, name);
+          statusEl.textContent = 'Loaded stops from ' + name + '.';
+        } catch (err) {
+          statusEl.innerHTML = 'Could not auto-load this feed (likely blocked by the agency\'s server, not this tool) — ' +
+            'download it manually and use the upload option below instead: <a href="' + downloadUrl + '" target="_blank" style="color:var(--accent);">' + downloadUrl + '</a>';
+        }
+      });
+      row.appendChild(btn);
+      resultsEl.appendChild(row);
+    });
+  } catch (err) {
+    statusEl.textContent = 'Search failed: ' + err.message + ' (check your access token is valid and not expired).';
+  }
+});
+
+document.getElementById('gtfs-file-upload').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  const statusEl = document.getElementById('gtfs-upload-status');
+  if (!file) return;
+  statusEl.textContent = 'Reading ' + file.name + '…';
+  try {
+    const buf = await file.arrayBuffer();
+    const stopsText = await extractStopsTextFromZip(buf);
+    applyLoadedStopsText(stopsText, file.name);
+    statusEl.textContent = 'Loaded stops from ' + file.name + '.';
+  } catch (err) {
+    statusEl.textContent = 'Could not read this file: ' + err.message;
+  }
+});
+
+// --- Backdrop file preview (reads the exact same binary format the app
+// would parse — this is the fastest way to sanity-check a generated file
+// before shipping it, since it doesn't depend on anything else parsing it
+// correctly the same way). ---
+function readBackdropFile(buffer) {
+  const view = new DataView(buffer);
+  let offset = 0;
+  const readUint8 = () => { const v = view.getUint8(offset); offset += 1; return v; };
+  const readUint16 = () => { const v = view.getUint16(offset, true); offset += 2; return v; };
+  const readUint32 = () => { const v = view.getUint32(offset, true); offset += 4; return v; };
+  const readFloat32 = () => { const v = view.getFloat32(offset, true); offset += 4; return v; };
+  const readFloat64 = () => { const v = view.getFloat64(offset, true); offset += 8; return v; };
+
+  let magic = '';
+  for (let i = 0; i < 8; i++) magic += String.fromCharCode(readUint8());
+  if (magic !== 'PICOBKDR') throw new Error('Not a recognized .picobkdr file (bad header)');
+  const version = readUint8();
+  const originLng = readFloat64();
+  const originLat = readFloat64();
+
+  const readRingSet = () => {
+    const count = readUint32();
+    const rings = [];
+    for (let i = 0; i < count; i++) {
+      const ptCount = readUint16();
+      const pts = [];
+      for (let j = 0; j < ptCount; j++) pts.push([readFloat32(), readFloat32()]);
+      rings.push(pts);
+    }
+    return rings;
+  };
+
+  const water = readRingSet();
+  const land = readRingSet();
+
+  const roadCount = readUint32();
+  const roads = [];
+  for (let i = 0; i < roadCount; i++) {
+    const major = readUint8() === 1;
+    const ptCount = readUint16();
+    const pts = [];
+    for (let j = 0; j < ptCount; j++) pts.push([readFloat32(), readFloat32()]);
+    roads.push({ major, points: pts });
+  }
+
+  const buildings = readRingSet();
+
+  return { version, origin: [originLng, originLat], water, land, roads, buildings };
+}
+
+function renderBackdropPreview(parsed) {
+  const canvas = document.getElementById('backdrop-preview-canvas');
+  canvas.style.display = 'block';
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  // Fit all geometry into the canvas: find bounds across every point, then
+  // scale uniformly (preserving aspect ratio) with a small margin.
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const allRings = [...parsed.water, ...parsed.land, ...parsed.buildings, ...parsed.roads.map(r => r.points)];
+  allRings.forEach(ring => ring.forEach(([x, y]) => {
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }));
+  if (!isFinite(minX)) { minX = -1; maxX = 1; minY = -1; maxY = 1; }
+
+  const margin = 20;
+  const spanX = Math.max(maxX - minX, 1), spanY = Math.max(maxY - minY, 1);
+  const scale = Math.min((W - margin * 2) / spanX, (H - margin * 2) / spanY);
+  // Canvas y grows downward; map-space y grows north, so flip it.
+  const toScreen = ([x, y]) => [
+    margin + (x - minX) * scale,
+    H - margin - (y - minY) * scale
+  ];
+
+  ctx.fillStyle = '#0a0a0a';
+  ctx.fillRect(0, 0, W, H);
+
+  const drawFilledRings = (rings, color) => {
+    ctx.fillStyle = color;
+    rings.forEach(ring => {
+      if (ring.length < 3) return;
+      ctx.beginPath();
+      ring.forEach((pt, i) => {
+        const [sx, sy] = toScreen(pt);
+        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      });
+      ctx.closePath();
+      ctx.fill();
+    });
+  };
+
+  drawFilledRings(parsed.land, '#132015');
+  drawFilledRings(parsed.water, '#0d2b3a');
+  drawFilledRings(parsed.buildings, '#2a2a28');
+
+  parsed.roads.forEach(({ major, points }) => {
+    if (points.length < 2) return;
+    ctx.strokeStyle = major ? '#d9a441' : '#555555';
+    ctx.lineWidth = major ? 2 : 1;
+    ctx.beginPath();
+    points.forEach((pt, i) => {
+      const [sx, sy] = toScreen(pt);
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    });
+    ctx.stroke();
+  });
+}
+
+document.getElementById('backdrop-preview-upload').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  const statusEl = document.getElementById('backdrop-preview-status');
+  if (!file) return;
+  statusEl.textContent = 'Reading ' + file.name + '…';
+  try {
+    const buf = await file.arrayBuffer();
+    const parsed = readBackdropFile(buf);
+    renderBackdropPreview(parsed);
+    const shapeCount = parsed.water.length + parsed.land.length + parsed.roads.length + parsed.buildings.length;
+    statusEl.textContent = 'Format v' + parsed.version + ' — ' + parsed.water.length + ' water, ' +
+      parsed.land.length + ' land, ' + parsed.roads.length + ' road, ' + parsed.buildings.length +
+      ' building shapes (' + shapeCount + ' total). Origin: ' + parsed.origin[1].toFixed(4) + ', ' + parsed.origin[0].toFixed(4) +
+      '. Orange = major roads, gray = minor roads.';
+  } catch (err) {
+    statusEl.textContent = 'Could not parse this file: ' + err.message;
+    document.getElementById('backdrop-preview-canvas').style.display = 'none';
+  }
+});
+</script>
+</body>
+</html>
