@@ -8,9 +8,9 @@ Given a GTFS feed's stops, it produces small binary map files scoped tightly to 
 
 ## Why it exists
 
-The starting problem was narrow: Pico Transit's Map and Station screens relied on CARTO's raster tiles for a visual backdrop, and CARTO started requiring an API key that hadn't been provisioned. But every direct replacement ran into the same wall — the platform Pico Transit runs on (the Light Phone SDK) sandboxes out native map-rendering libraries entirely, so nothing built on MapLibre Native, or any other engine requiring native code, can run on-device. And every server-based alternative (a live tile-rendering service, a self-hosted tile server) traded one problem for another: instead of a broken API key, you'd own a live process that has to be kept running, patched, and paid for indefinitely.
+Rendering a live, pannable map is more than a transit app's Map screen actually needs — riders care about accurate, well-styled geography around the stops they use, not a fully interactive map engine. But building that is harder than it looks on a constrained platform: many native map-rendering libraries require capabilities (native code execution, low-level system access) that aren't available in every runtime environment, and the live-server alternatives — a tile-rendering service, a self-hosted tile server — trade one dependency for another: instead of relying on a third-party map provider, you end up owning a process that has to run continuously, get patched, and get paid for indefinitely.
 
-The mapmaker exists to sidestep both problems at once. A transit app's map doesn't need to be a live, pannable, fully-featured map engine — it just needs to show accurate, well-styled geography around the places a rider actually cares about: the stops. So instead of rendering a map live, this generates the backdrop **once, offline**, scoped to real stop locations, and ships the result as data an app can draw with nothing more than a Canvas.
+The mapmaker sidesteps both constraints at once. Since a transit app already knows exactly where its stops are, the backdrop can be generated **once, offline**, scoped tightly to those real locations, and shipped as plain data — geometry an app can draw with nothing more than a Canvas. No native rendering engine required on-device, no live server, no third-party API key that can be revoked or start charging.
 
 ## What it produces
 
@@ -20,7 +20,7 @@ For a given agency, the mapmaker outputs a compact custom binary format (`.picob
 
 The mapmaker itself is a single self-contained HTML file — no build step, no install, just open it in a browser. It has two jobs:
 
-**1. Design the visual theme.** It renders a live map (OpenFreeMap vector tiles via MapLibre) and lets you adjust colors, typography, and which categories of information appear — transit, businesses, health, education, parks, places of worship, each independently toggleable. A handful of built-in presets (Dark Matter, Midnight Blue, Paper Light, and a Voyager theme matched from CARTO's actual style data) provide starting points. These choices determine how every generated backdrop file looks.
+**1. Design the visual theme.** It renders a live map (OpenFreeMap vector tiles via MapLibre) and lets you adjust colors, typography, and which categories of information appear — transit, businesses, health, education, parks, places of worship, each independently toggleable. A handful of built-in presets (a dark theme, a midnight-blue theme, a light paper theme, and a warm colorful theme) provide starting points. These choices determine how every generated backdrop file looks.
 
 **2. Generate the backdrop files.** Given an agency's GTFS `stops.txt` — pasted directly, searched via the MobilityData feed catalog, or loaded from an uploaded GTFS zip — the tool:
 - Parses stop coordinates and detects stations
